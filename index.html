@@ -1,0 +1,144 @@
+<!doctype html>
+<html>
+  <head>
+    <title>Upload</title>
+  </head>
+  <body>
+    <h2>Upload File</h2>
+
+    <input type="file" id="fileInput" />
+    <button onclick="uploadFile()">Upload</button>
+    <h3 id="storage"></h3>
+    <button onclick="getStorage()">Check Storage</button>
+
+    <h3>Activity Logs</h3>
+    <button onclick="getLogs()">Show Logs</button>
+    <ul id="logs"></ul>
+
+    <h3 id="progress"></h3>
+
+    <script src="https://cdn.jsdelivr.net/npm/axios/dist/axios.min.js"></script>
+
+    <script>
+      const token =
+        "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6IjY5ZGM4Njg1MzkwMGQwZWZlMmNhMDVlNCIsImlhdCI6MTc3NjA2MDA2NSwiZXhwIjoxNzc2MTQ2NDY1fQ.wMZLeF_Vr-jobDo3V4yGsE4RIAZIKZNfDSrdl-nVJ4U"; // 🔥 replace this
+
+      async function uploadFile() {
+        try {
+          console.log("Upload started");
+
+          const file = document.getElementById("fileInput").files[0];
+
+          if (!file) {
+            alert("Select file");
+            return;
+          }
+
+          // 🔍 Detect file type
+          let fileType = "other";
+          if (file.type.startsWith("image")) fileType = "image";
+          if (file.type.startsWith("video")) fileType = "video";
+
+          // 🔥 STEP 1: Get signature from backend
+          const { data } = await axios.get(
+            `http://localhost:5000/api/upload/signature?fileType=${fileType}`,
+            {
+              headers: {
+                Authorization: `Bearer ${token}`,
+              },
+            },
+          );
+
+          console.log("Signature received:", data);
+
+          // 🔥 STEP 2: Prepare form data
+          const formData = new FormData();
+          formData.append("file", file);
+          formData.append("api_key", data.api_key);
+          formData.append("timestamp", data.timestamp);
+          formData.append("signature", data.signature);
+          formData.append("folder", data.folder);
+
+          // 🔥 STEP 3: Upload to Cloudinary
+          const res = await axios.post(
+            `https://api.cloudinary.com/v1_1/${data.cloud_name}/auto/upload`,
+            formData,
+            {
+              onUploadProgress: (e) => {
+                const percent = Math.round((e.loaded * 100) / e.total);
+                document.getElementById("progress").innerText =
+                  "Uploading: " + percent + "%";
+              },
+            },
+          );
+
+          console.log("Upload success:", res.data);
+
+          // 🔥 STEP 4: Save to backend (MongoDB)
+          await axios.post(
+            "http://localhost:5000/api/files",
+            {
+              url: res.data.secure_url,
+              public_id: res.data.public_id,
+              bytes: res.data.bytes,
+              format: res.data.format,
+              resource_type: res.data.resource_type,
+            },
+            {
+              headers: {
+                Authorization: `Bearer ${token}`,
+              },
+            },
+          );
+
+          alert("Upload successful 🚀");
+        } catch (err) {
+          console.error("ERROR:", err);
+          alert("Upload failed ❌");
+        }
+      }
+      async function getStorage() {
+        try {
+          const res = await axios.get(
+            "http://localhost:5000/api/files/storage",
+            {
+              headers: {
+                Authorization: `Bearer ${token}`,
+              },
+            },
+          );
+
+          document.getElementById("storage").innerText =
+            `Total: ${res.data.totalMB} MB
+Images: ${res.data.imageMB} MB
+Videos: ${res.data.videoMB} MB
+Others: ${res.data.otherMB} MB`;
+        } catch (err) {
+          console.error(err);
+          alert("Failed to fetch storage");
+        }
+      }
+      async function getLogs() {
+        try {
+          const res = await axios.get("http://localhost:5000/api/files/logs", {
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
+          });
+
+          const logsEl = document.getElementById("logs");
+          logsEl.innerHTML = "";
+
+          res.data.forEach((log) => {
+            const li = document.createElement("li");
+            li.innerText = `${log.action} - ${log.fileName}`;
+            logsEl.appendChild(li);
+          });
+        } catch (err) {
+          console.error(err);
+          alert("Failed to fetch logs");
+        }
+      }
+    </script>
+  </body>
+</html>
